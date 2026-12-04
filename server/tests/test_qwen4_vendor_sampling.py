@@ -4,9 +4,11 @@ thinking T 1.0, top_p 0.95, top_k 20, min_p 0, presence_penalty 0; non-thinking 
 presence_penalty 1.5. A request field wins over a serve flag, a serve flag over the vendor value. A scoring request stays
 greedy. Flash-Next does not change. Synthetic checkpoints only; the backends are mocks."""
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from server import qwen4_format
 from server.api import ServerDefaults, validate_request
@@ -75,6 +77,12 @@ class Qwen4StartTest(unittest.TestCase):
             self.assertEqual(sampling(self.check(service, body)),
                              dict(temperature=0, top_p=1, top_k=0, min_p=0, presence_penalty=0), body)
         self.assertEqual(self.check(service, dict(temperature=0.5)).temperature, 0.5)
+
+    def test_the_llama_ui_keeps_the_vendor_sets(self):
+        with patch.dict(os.environ, {"CRUCIBLE_LLAMA_UI": ""}):
+            service, _ = self.service("--llama-ui", "on")
+        self.assertEqual(sampling(self.check(service)), THINKING)
+        self.assertEqual(sampling(self.check(service, dict(enable_thinking=False))), NON_THINKING)
 
     def test_a_scoring_request_stays_greedy(self):
         service, _ = self.service()

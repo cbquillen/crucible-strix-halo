@@ -246,6 +246,99 @@ It does that when thinking is on, no thinking budget is set, and the room left f
 Detect a drop with `usage.completion_tokens_details.reasoning_skipped_by`, which is `min_thinking_tokens`.
 `server/README.md`, `--min-thinking-tokens`, gives the threshold, the exact rule, and the ways to turn it off.
 
+## The llama.cpp Web UI (`--llama-ui`)
+
+The Web UI that llama.cpp serves at `/` is not a generic OpenAI client. It needs three things besides the API, and
+refuses to type a message without them: `GET /props` (it disables the composer when that fails), a chat endpoint it
+can reach, and six llama.cpp-only fields that it adds to every chat request.
+Crucible serves none of them by default, so that UI reports `Server is not running or unreachable`.
+
+Start the server with `--llama-ui on` to answer those three. The flag is off by default, and with it off every route
+below keeps the answer it has now: `/props`, `/tools` and `/v1/streams/lookup` return HTTP 404, `OPTIONS` returns
+HTTP 501, and the six fields return HTTP 400 as any unknown field does.
+
+To turn it on without naming the flag each time, set `CRUCIBLE_LLAMA_UI=1`; the flag wins over the variable, and a
+value that is neither on nor off stops the server at startup. This is the way to use it with the launcher, because
+`./crucible` saves only its own keys in `.crucible/config.json` and rewrites `.crucible/serve.sh` and the systemd unit
+file, so neither holds a server flag that you add by hand. `./crucible start` runs the server with your own
+environment, so:
+
+```bash
+CRUCIBLE_LLAMA_UI=1 ./crucible start
+```
+
+Or export the variable in your shell profile to make it the default for every start. With the launcher user service,
+systemd gives the unit only its own environment, so add a drop-in the same way as `CRUCIBLE_LENIENT_FIELDS=0`: run
+`systemctl --user edit crucible-server.service` and add
+
+```ini
+[Service]
+Environment=CRUCIBLE_LLAMA_UI=1
+```
+
+Then run `systemctl --user restart crucible-server.service`.
+
+- `GET /props` answers the fields the UI reads: the model name, the chat template, the slot list, the default
+  generation settings, and the thinking levels its menu offers. It is read-only information about the running
+  server. The server loads and unloads no model, so `/models`, `/models/load`, `/models/unload` and `/models/sse`
+  stay HTTP 404, and `/slots` stays HTTP 404.
+- `GET /tools` answers an empty JSON array: Crucible has no server-side tools, so the UI offers only its own.
+- `POST /v1/streams/lookup` answers an empty JSON array: a stream cannot be resumed after it is gone.
+- The page itself and its files are served from `server/webui`, the llama-chat build that `make webui` writes.
+  `--llama-ui-static DIR` serves a build from another directory and `--llama-ui-static off` serves the API with no
+  page.
+- `OPTIONS` answers the preflight, and every reply to an allowed `Origin` carries the CORS headers.
+
+The UI is not kept in this repository. `make webui` (`tools/build_webui.sh`) fetches the `ui/` directory of llama.cpp
+at a pinned tag (`b12811`), checks that the tag still names the pinned commit, builds it with that tree's own
+`package-lock.json`, and installs the output in `server/webui`, which git ignores. It needs git, Node.js 20 or later,
+npm and the network, and takes under a minute; the checkout and the npm cache stay under `build/llama-ui/`. The only
+change to the build output is `config.json` (below); `source.json` records the ref and commit it came from.
+`LLAMA_UI_REF` (with `LLAMA_UI_COMMIT`) builds another llama.cpp version. A source build leaves out sharing to Hugging
+Face and its sign-in, which llama.cpp's own prebuilt UI has; `LLAMA_UI_HUGGING_FACE=true` puts them in. Without a
+build, `--llama-ui on` serves the API with no page, and the start line says to run `make webui`.
+
+Serving the page from this server is what makes the UI work, and it is not only convenience: the UI asks for its chat
+endpoint with the relative URL `./v1/chat/completions`, so a page hosted somewhere else posts to that host, not to
+the server named in its `config.json`. Only the management calls (`/props`, `/tools`, `/v1/models`) follow
+`config.json`. A build served from another port therefore needs a proxy in front of it; served here, it posts here.
+The `config.json` that this server answers says `{"server": ""}`, which is the build's own word for "same origin".
+
+The page and its files answer before the API key check, because a browser cannot put an `Authorization` header on a
+`<script src>`. They hold no secret. Every call the page then makes to the API still needs the key, which the UI has
+a settings field for, so nothing that reads the model is served without it.
+
+Of the files under the served directory, nothing outside it is ever named: an encoded `..`, a dotfile, a symlink that
+leads out, and a bare directory (there is no listing) all return HTTP 404. A path that names no file answers with the
+page only when the request is a browser navigation (`Accept: text/html`), so a UI route survives a reload while a
+client that calls a route this server does not have still gets its HTTP 404, never an HTML page with a 200.
+The files under `/_app/immutable/` carry a hash in their name, so they are served `immutable`; the rest is `no-cache`.
+
+CORS is what a build served from somewhere else needs, and it is the only part that reaches past localhost. By
+default the server echoes an `Origin` only when it is plain `http` on `localhost`, `127.0.0.1` or `[::1]`, at any
+port. Any other `Origin` gets no CORS headers, and its `OPTIONS` gets the HTTP 501 that every other method gets.
+`--llama-ui-origin http://localhost:8080` narrows the echo to an exact list of origins (repeat the flag, or use
+commas): scheme, host and port must all match, so `https`, another host, or a path never matches. The flag does not
+open the API to a remote page: the host check of `--allowed-host` still applies to every request, `OPTIONS` included.
+
+The six fields are dropped before validation, not made lenient: `return_progress`, `sse_ping_interval`,
+`reasoning_format`, `reasoning_control`, `backend_sampling` and `timings_per_token`. None of them can change the
+tokens, which is why they are safe to drop; a llama.cpp field that would change them, such as `n_predict`, still
+returns HTTP 400 with the field name. Only the top level is touched, so a field of that name inside a message or
+inside `chat_template_kwargs` is still refused. The UI's thinking menu has the word `off`, which is the server's
+`none`; another word stays refused, the server never guesses.
+
+The UI's sampling fields start empty: it shows the defaults that `/props` reports and sends only the fields its user
+changes. The server defaults are therefore what a chat in the browser gets, so with the flag on, each sampling
+default that no flag sets is Qwen's recommended thinking-mode value: `temperature` 1.0, `top_k` 20, `top_p` 0.95,
+`min_p` 0 (instead of greedy). A Qwen4 checkpoint keeps the model card's values for each thinking mode. The output
+count is the serve default, `--default-max-tokens max`: all the context room. A flag you give still wins, and the
+defaults apply to every client of the server, not only the UI; the start line `Request defaults: ...` names them. `/props` reports the output count under `max_tokens`, the key the UI reads, with `-1` for "all the room". The UI
+sends `max_tokens: -1` for "no limit", so that value is dropped and the server default applies.
+
+The startup log names the ignored fields when the flag is on. `server/llama_ui.py` holds the routes, the field list
+and the origin rule; `server/tests/test_llama_ui.py` checks them.
+
 ## OpenAI Responses API
 
 `POST /v1/responses` takes a Responses body. The server maps it to a chat request, so the prompt, the sampling and

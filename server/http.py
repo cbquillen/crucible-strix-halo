@@ -12,7 +12,7 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler
 from os.path import basename
 from traceback import extract_tb
-from . import anthropic, lenient, messages_api, metrics, responses_api
+from . import anthropic, lenient, llama_ui, messages_api, metrics, responses_api
 from . import ablation, qwen4_format, tool_tail
 from .api import (DEFAULTS, LEGACY_MODEL, MTP_WINDOW, PENALTY_FIELDS, SAMPLING_DEFAULT_FIELDS, STOP_IDS, ApiError,
                   validate_request)
@@ -200,10 +200,11 @@ class Service:
                  max_requests_per_client=0, vision=None, default_mtp_prefix=MTP_WINDOW, capture=None, allowed_hosts=None,
                  defaults=DEFAULTS, min_thinking_tokens=0, client_request_id_header=DEFAULT_CLIENT_REQUEST_ID_HEADER,
                  end_of_turn_guard=True, model_name="", rope_reserve=None, rope_word=None, api_key=None,
-                 lenient_fields=lenient.DEFAULT, extend_tool_tails=False):
+                 lenient_fields=lenient.DEFAULT, extend_tool_tails=False, llama_ui_config=None):
         self.backend, self.tokenizer, self.model = backend, tokenizer, model
         self.api_key = api_key  # api_key.KeyGate or None: every route but /health needs the key when it is set
         self.lenient_fields = lenient_fields  # serve --lenient-fields (server/lenient.py); default on
+        self.llama_ui = llama_ui_config  # serve --llama-ui (server/llama_ui.py): None unless the operator turns it on
         self.extend_tool_tails = extend_tool_tails  # serve --extend-tool-tails (server/tool_tail.py)
         self.tail_extensions = tool_tail.Pending()  # the extension jobs that run now
         self.end_of_turn_guard = end_of_turn_guard  # serve --end-of-turn-guard (see Handler.keep_end_of_turn)
@@ -245,8 +246,11 @@ class Service:
         return dict(ablated_names=self.ablated_names, ablate_available=self.ablate_available)
 
     def request_body(self, body, client_request_id=None):
-        """A chat or completion body before validate_request: with --lenient-fields, without the fields that the
-        mode ignores (their names go to one log line). Off: the body as it is."""
+        """A chat or completion body before validate_request: with --llama-ui, without the fields of the llama.cpp Web
+        UI (server/llama_ui.py). With --lenient-fields, without the fields that the mode ignores (their names go to
+        one log line). Off: the body as it is."""
+        if getattr(self, "llama_ui", None) is not None:
+            body = llama_ui.strip_fields(body)
         if not self.lenient_fields:
             return body
         body, ignored = lenient.lenient_body(body)
@@ -563,6 +567,20 @@ def handler_for(service):
         def send_response(self, code, message=None):
             self.response_started = True
             super().send_response(code, message)
+            # --llama-ui: the CORS headers of an allowed Origin, on every reply (JSON, SSE and preflight alike).
+            # They go after the status line: send_header needs the header buffer that send_response creates.
+            for name, value in llama_ui.cors_headers(self, service).items():
+                self.send_header(name, value)
+
+        def do_OPTIONS(self):
+            """--llama-ui: the CORS preflight of the Web UI. It carries no key, as a browser sends none. Off, or an
+            Origin the flag does not allow: the 501 that every other method gets."""
+            self.request_read()
+            try:
+                self.local_host()
+                llama_ui.handle_options(self, service)
+            except ApiError as error:
+                self.send_api_error(error)
 
         @property
         def client_request_id(self):
@@ -671,6 +689,11 @@ def handler_for(service):
             try:
                 self.local_host()
                 path, _, query = self.path.partition("?")
+                # --llama-ui: the page and its files answer before the key check. A browser cannot put an
+                # Authorization header on a <script src>, so gating them would leave the UI unable to load itself.
+                # The calls the page then makes carry the key, so everything that reads the model stays gated.
+                if llama_ui.serve_static(self, service, path):
+                    return
                 if path != "/health":
                     self.authorize()  # /health shows ok (with the slot count and --ctx) or 503: systemd tools and proxies poll it
                 if path == "/v1/crucible/trace":
@@ -685,6 +708,8 @@ def handler_for(service):
                     if getattr(service.backend, "fatal", None):
                         raise ApiError("The engine stopped.", status=503)
                     self.send_json(200, dict(status="ok", **health_counts(service.backend)))
+                    return
+                if llama_ui.handle_get(self, service, path):  # --llama-ui: /props and /tools
                     return
                 if self.path != "/v1/models":
                     raise ApiError("This endpoint is not supported.", status=404)
@@ -1065,6 +1090,9 @@ def handler_for(service):
                     fields = dict(format_field=self.adapter.FORMAT_FIELD, render_strict=self.adapter.RENDER_STRICT)
                 elif self.path in kinds:
                     kind, body = kinds[self.path], service.request_body(self.read_body(), self.client_request_id)
+                elif llama_ui.handle_post(self, service, route):  # --llama-ui: /v1/streams/lookup
+                    self.discard_body()
+                    return
                 else:
                     raise ApiError("This endpoint is not supported.", status=404)
                 request = validate_request(body, kind, service.model,

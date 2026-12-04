@@ -14,3 +14,6 @@ scratch/
 /tools/rival/q2/tokenizer.json
 /.crucible/
 dist/
+
+# the llama.cpp Web UI build of make webui (tools/build_webui.sh)
+/server/webui/

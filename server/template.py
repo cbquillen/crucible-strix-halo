@@ -50,6 +50,7 @@ class ChatTemplate:
         # The Hy4-flash template passes ensure_ascii=False itself.
         environment.filters["tojson"] = lambda value, ensure_ascii=False, **kwargs: json.dumps(
             value, ensure_ascii=ensure_ascii, **kwargs)
+        self.source = template  # the text itself, for --llama-ui's GET /props (server/llama_ui.py)
         self.template = environment.from_string(template)
         self.hy4 = hy4_format.is_hy4(root)
         self.qwen4 = qwen4_format.is_qwen4(root)

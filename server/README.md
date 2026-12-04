@@ -517,6 +517,8 @@ A field in the request always wins over a server default.
 - With `--short-streams`, a request that gets `max` needs a full-context slot, so it can wait longer. The output
   does not change.
 - The start line `Request defaults: ...` names each value that is not the built-in default.
+- With `--llama-ui on`, each sampling default that no flag sets is the recommended thinking-mode value below
+  (a Qwen4 checkpoint keeps its card values for each mode; see `docs/OPENAI_CLIENTS.md`).
 
 Qwen recommends sampling for thinking mode: `temperature=1.0`, `top_p=0.95`, `top_k=20`, `min_p=0.0`
 (model card of Qwen3.8-Flash-Next, section "Best Practices"). For non-thinking mode, Qwen recommends

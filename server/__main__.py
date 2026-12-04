@@ -9,11 +9,11 @@ from pathlib import Path
 import signal
 import sys
 import time
-from . import lenient, memory_fit, metrics, update_check
+from . import lenient, llama_ui, memory_fit, metrics, update_check
 from .engine_messages import AdmissionRefused
 from .api_key import (EXIT_BAD_KEY_FILE, KeyFileError, KeyGate, bind_error, container_open_bind, is_loopback,
                       load_digest)
-from .api import MAX_COUNT, MAX_MTP_WINDOW, MTP_WINDOW, MAX_ALL, ApiError, ServerDefaults
+from .api import MAX_COUNT, MAX_MTP_WINDOW, MTP_WINDOW, MAX_ALL, ApiError, ServerDefaults, SAMPLING_DEFAULT_FIELDS
 from .backend import EngineBackend, LOOKUP_DEPTH, MAX_CONVERSATION_CACHE_MIB
 from .batch_scheduler import INTERLEAVE_MIN_ROWS
 from .hosts import ALLOWED_HOSTS_ENV, HostError, resolve_allowed_hosts
@@ -128,6 +128,19 @@ def hy4_start(args, parser):
     if args.dflash is not None:
         parser.error("--dflash is only supported for Qwen4-35B-A3B checkpoints")
     if args.engine is None: args.engine = build / "crucible"
+
+
+def ui_static(args, parser):
+    """The directory the Web UI is served from, or None for the API only. Default: the make webui build when it is
+    there. A name the operator gives must exist, because a typo would silently leave them with no page."""
+    if args.llama_ui_static == "off":
+        return None
+    if args.llama_ui_static:
+        directory = os.path.abspath(os.path.expanduser(args.llama_ui_static))
+        if not os.path.isdir(directory):
+            parser.error(f"--llama-ui-static names no directory: {directory}")
+        return directory
+    return llama_ui.WEBUI_DIR if os.path.isdir(llama_ui.WEBUI_DIR) else None
 
 
 def main():
@@ -254,6 +267,23 @@ def main():
                              "neutral sampling values, docs/OPENAI_CLIENTS.md); every other unknown field is still "
                              "refused. off: strict mode, every unknown field is refused. Default on, or "
                              "CRUCIBLE_LENIENT_FIELDS (0 turns it off).")
+    parser.add_argument("--llama-ui", choices=("on", "off"), default=None,
+                        help="on: serve the parts of the llama.cpp server contract that its own Web UI (the llama-chat "
+                             "bundle) needs beyond the OpenAI API: GET /props, GET /tools, POST /v1/streams/lookup, the "
+                             "CORS preflight, the llama.cpp-only chat request fields ignored, and the page itself. It "
+                             "lets a browser drive this server, so it is off by default. "
+                             "CRUCIBLE_LLAMA_UI=1 turns it on without the flag (for a launcher that writes its own "
+                             "start command); the flag wins. --llama-ui-origin names the page's origin "
+                             "(default: any http origin on localhost, 127.0.0.1 or [::1]).")
+    parser.add_argument("--llama-ui-origin", action="append", default=[], metavar="ORIGIN",
+                        help="With --llama-ui on: an Origin the CORS headers allow, for example http://localhost:8080. "
+                             "Repeat the flag or use commas. Default: any http origin on a loopback host, any port.")
+    parser.add_argument("--llama-ui-static", default=None, metavar="DIR",
+                        help="With --llama-ui on: serve the Web UI page and its files from DIR. The default is the "
+                             f"build in {llama_ui.WEBUI_DIR} that make webui writes; the special value \"off\" "
+                             "serves the API only, with no page. The UI asks for its chat endpoint with the relative URL "
+                             "./v1/chat/completions, so a page hosted elsewhere posts to its own origin: serving the "
+                             "page from this server is what makes it work with no proxy in front.")
     parser.add_argument("--clamp-max-tokens", action=argparse.BooleanOptionalAction, default=True,
                         help="Lower max_tokens to the context room instead of rejecting the request (default on, as "
                              "./crucible start). --no-clamp-max-tokens refuses such a request with HTTP 400.")
@@ -263,8 +293,10 @@ def main():
                              f"lowers the max_tokens of a plain request to that limit; a reply that reaches it ends with "
                              f"finish_reason length, and the next request runs YaRN (default {YARN_REPLY_RESERVE}).")
     parser.add_argument("--temperature", type=float, default=None, metavar="0..2",
-                        help="Server default temperature for requests that send none (default 0, greedy). A request "
-                             "with logprobs and no temperature stays at 0. A request field always wins.")
+                        help="Server default temperature for requests that send none (default 0, greedy; with --llama-ui "
+                             "on, the sampling defaults of --temperature, --top-k, --top-p and --min-p are Qwen's "
+                             "recommended thinking-mode values 1.0, 20, 0.95, 0). A request with logprobs and no "
+                             "temperature stays at 0. A request field always wins.")
     parser.add_argument("--top-k", type=int, default=None, metavar="0..248320",
                         help="Server default top_k for requests that send none (default 0, off).")
     parser.add_argument("--top-p", type=float, default=None, metavar="0..1",
@@ -409,8 +441,13 @@ def main():
     if room != "auto" and not (room.isdecimal() and int(room) <= 262144):
         parser.error("--thinking-answer-room must be auto or a token count in [0,262144]")
     try:
-        sampling = {name: getattr(args, name) for name in ("temperature", "top_k", "top_p", "min_p", "presence_penalty")
-                    if getattr(args, name) is not None}
+        sampling = {name: getattr(args, name) for name in SAMPLING_DEFAULT_FIELDS if getattr(args, name) is not None}
+        ui_on = llama_ui.resolve(args.llama_ui, os.environ)
+        if ui_on and not getattr(args, "qwen4", False):
+            # The Web UI sends no sampling field it has not been told to change, so the server defaults are what a
+            # chat in the browser gets: Qwen's recommended sampling, not greedy. A flag the operator gave still wins.
+            # A Qwen4 checkpoint has the card's values for each thinking mode already (below).
+            sampling = llama_ui.SAMPLING | sampling
         count = args.default_max_tokens
         if count != MAX_ALL and not count.isdecimal():
             parser.error(f"--default-max-tokens must be a count in [1,{MAX_COUNT}] or {MAX_ALL}")
@@ -553,6 +590,13 @@ def main():
         lenient_fields = lenient.resolve(args.lenient_fields, os.environ)
     except ValueError as error:
         parser.error(str(error))
+    ui_config = None
+    if ui_on:
+        origins = [value.strip() for entry in args.llama_ui_origin for value in entry.split(",") if value.strip()]
+        bad = [value for value in origins if not value.startswith("http://") or "/" in value[7:] or " " in value]
+        if bad:
+            parser.error(f"--llama-ui-origin needs http://host:port (no path, no https): {', '.join(bad)}")
+        ui_config = llama_ui.Config(origins, ui_static(args, parser))
     if not 1024 <= args.port <= 65535:
         parser.error("--port must be in [1024,65535]")
     if not args.model_id or len(args.model_id) > 200:
@@ -656,7 +700,7 @@ def main():
                     default_mtp_prefix=args.mtp_window, capture=capture, allowed_hosts=allowed_hosts,
                     defaults=defaults, client_request_id_header=request_id_header, rope_reserve=rope_reserve,
                     rope_word=rope_word, api_key=api_gate, lenient_fields=lenient_fields,
-                    extend_tool_tails=bool(args.extend_tool_tails))))
+                    extend_tool_tails=bool(args.extend_tool_tails), llama_ui_config=ui_config)))
         server.daemon_threads = True
         print(startup_line(), file=sys.stderr, flush=True)
         if fit := memory_fit.backend_fit(backend):
@@ -670,6 +714,9 @@ def main():
         if lenient_fields:
             print("Lenient request fields: on (an allow-list of fields is ignored; see docs/OPENAI_CLIENTS.md).",
                   file=sys.stderr, flush=True)
+        if ui_config is not None:
+            unbuilt = args.llama_ui_static is None and ui_config.static is None
+            print(llama_ui.startup_line(ui_config.static, unbuilt), file=sys.stderr, flush=True)
         if api_gate is not None:
             print(f"API key required for every request but GET /health (key file {args.api_key_file}).",
                   file=sys.stderr, flush=True)

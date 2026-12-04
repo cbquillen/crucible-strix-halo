@@ -267,6 +267,18 @@ class FlagTest(unittest.TestCase):
         lines = [line for line in err.splitlines() if line.startswith("Request defaults:")]
         self.assertEqual(lines, ["Request defaults: temperature 0.6, max_tokens max"])
 
+    def test_llama_ui_defaults_to_the_recommended_sampling(self):
+        """The Web UI sends no sampling field it was not told to change, so with --llama-ui on the defaults it gets
+        are Qwen's recommended thinking-mode sampling, not greedy."""
+        with patch.dict(os.environ, {"CRUCIBLE_LLAMA_UI": ""}):
+            options, err = parse(["--llama-ui", "on"])
+            self.assertEqual(options["defaults"], ServerDefaults(1.0, 20, 0.95, 0.0, "max"))
+            self.assertIn("Request defaults: temperature 1.0, top_k 20, top_p 0.95, max_tokens max", err)
+            options, _ = parse(["--llama-ui", "on", "--temperature", "0.6", "--default-max-tokens", "4096"])
+            self.assertEqual(options["defaults"], ServerDefaults(0.6, 20, 0.95, 0.0, 4096))  # a flag still wins
+            options, _ = parse(["--llama-ui", "off"])
+            self.assertEqual(options["defaults"], ServerDefaults(max_tokens="max"))
+
     def test_bad_values_are_refused_before_loading(self):
         for argv in (["--temperature", "2.1"], ["--temperature", "-1"], ["--temperature", "nan"],
                      ["--top-p", "1.1"], ["--min-p", "-0.5"], ["--top-k", "-1"], ["--top-k", "999999"],
