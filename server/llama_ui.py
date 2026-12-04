@@ -106,7 +106,7 @@ def strip_fields(body):
 
 def slots(context, sessions):
     """The slot list of /props: one idle slot per engine session. The UI shows the count and reads n_ctx from a slot."""
-    return [dict(id=index, index=index, state="idle", processing=False, speculative=False, n_ctx=context)
+    return [dict(id=index, index=index, state="idle", processing=False, speculative=True, n_ctx=context)
             for index in range(sessions)]
 
 
