@@ -282,6 +282,13 @@ Then run `systemctl --user restart crucible-server.service`.
   generation settings, and the thinking levels its menu offers. It is read-only information about the running
   server. The server loads and unloads no model, so `/models`, `/models/load`, `/models/unload` and `/models/sse`
   stay HTTP 404, and `/slots` stays HTTP 404.
+- Its `ui_settings` turn on the UI's own "Exclude reasoning from context" setting (Settings, Developer): the
+  UI then sends earlier answers without their reasoning, which has the effect of `preserve_thinking: false` (the
+  model card keeps it by default, for agents). In a chat, the old reasoning soon fills most of the context, and a
+  misreading in it repeats on every later turn. The UI applies `ui_settings` on a browser's first visit and on
+  "Reset to Default", so a browser that has used the UI before keeps its own value until you tick the box or reset.
+  Untick it to send the reasoning back. API clients are not affected: the server still keeps the reasoning that a
+  client sends.
 - `GET /tools` answers an empty JSON array: Crucible has no server-side tools, so the UI offers only its own.
 - `POST /v1/streams/lookup` answers an empty JSON array: a stream cannot be resumed after it is gone.
 - The page itself and its files are served from `server/webui`, the llama-chat build that `make webui` writes.

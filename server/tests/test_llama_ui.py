@@ -83,6 +83,11 @@ def test_props_reports_the_defaults_under_the_ui_key():
     assert props_of()["default_generation_settings"]["params"]["max_tokens"] == 128
 
 
+def test_props_asks_a_new_browser_to_leave_old_reasoning_out_of_the_context():
+    """ui_settings: the UI's own setting, so its settings page shows it and its user can turn it back."""
+    assert props_of()["ui_settings"] == dict(excludeReasoningFromContext=True)
+
+
 def props_of(**fields):
     """The /props body of a Service that reports nothing but what the test names."""
     from server.api import DEFAULTS
@@ -241,6 +246,11 @@ def test_the_make_webui_build_is_a_build():
     assert static_path(llama_ui.WEBUI_DIR, "/config.json") is not None
     assert json.loads(open(static_path(llama_ui.WEBUI_DIR, "/config.json")).read())["server"] == ""
     assert static_path(llama_ui.WEBUI_DIR, "/../server/http.py") is None
+    # A new pin that renames a setting would leave its ui_settings default silently unused.
+    bundle = "".join(open(os.path.join(folder, name), encoding="utf-8", errors="replace").read()
+                     for folder, _, names in os.walk(llama_ui.WEBUI_DIR) for name in names if name.endswith(".js"))
+    for key in llama_ui.UI_SETTINGS:
+        assert key in bundle, key
 
 
 # --- the request fields the UI adds -----------------------------------------------------------------------------

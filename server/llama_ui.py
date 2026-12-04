@@ -53,6 +53,13 @@ EFFORT_WORDS = {"off": "none"}
 # user changes one, so these are what a chat in the browser gets. Qwen's recommended thinking-mode sampling (model card
 # of Qwen3.8-Flash-Next, "Best Practices"; server/README.md), not greedy. A Qwen4 checkpoint keeps its own card values.
 SAMPLING = dict(temperature=1.0, top_k=20, top_p=0.95, min_p=0.0, presence_penalty=0.0)
+# The UI settings this server sets for a new browser, through /props ui_settings (llama.cpp's own way for a server to
+# set them: the UI applies them on the first visit and on "Reset to Default", and its settings page still changes them).
+# excludeReasoningFromContext: the UI sends the earlier answers without their reasoning, the effect of the model card's
+# preserve_thinking=False (the card keeps it by default, for agents). In a chat the old reasoning soon fills most of the
+# context (a 30K-token chat of six turns was three quarters reasoning), and a misreading in it repeats on every later
+# turn. The API default (keep what the client sends) is not changed.
+UI_SETTINGS = dict(excludeReasoningFromContext=True)
 # The UI's max_tokens for "no limit" (its help text: "Use -1 for infinite"). The field is dropped, so the server default
 # applies: all the context room, unless --default-max-tokens names a count.
 UNLIMITED = -1
@@ -137,7 +144,7 @@ def props(service):
         "total_slots": sessions, "slots": slots(context, sessions),
         "default_generation_settings": dict(n_ctx=context, params=default_params(service.defaults)),
         "chat_template_caps": dict(reasoning_effort_levels=list(EFFORT_LEVELS)),
-        "read_only_vocab": True, "cors_proxy_enabled": False, "ui_settings": {},
+        "read_only_vocab": True, "cors_proxy_enabled": False, "ui_settings": dict(UI_SETTINGS),
         "modalities": dict(vision=bool(service.vision), audio=False, video=False, tts=False, stt=False,
                            embedding=False, rerank=False, ocr=False),
         "capabilities": [],
