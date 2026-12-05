@@ -27,7 +27,8 @@ def start(argv, checkpoint="checkpoint"):
         seen["rope"] = os.environ.get(ROPE_ENV)
         return MagicMock()
     err = io.StringIO()
-    environ = {key: value for key, value in os.environ.items() if key != ROPE_ENV}
+    # The operator's shell may set either switch; a test names the one it wants in argv.
+    environ = {key: value for key, value in os.environ.items() if key not in (ROPE_ENV, "CRUCIBLE_LLAMA_UI")}
     with patch.dict(os.environ, environ, clear=True), patch.object(sys, "argv", ["crucible", checkpoint, *argv]), \
             patch.object(startup.signal, "signal"), patch.object(startup, "ModelTokenizer"), \
             patch.object(startup, "ThreadingHTTPServer", return_value=listener), \

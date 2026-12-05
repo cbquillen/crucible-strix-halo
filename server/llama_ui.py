@@ -69,8 +69,11 @@ DEFAULT = False  # no flag and no (or an empty) environment variable: off, as it
 # The Origin schemes and hosts a local UI build is served from. An https or site origin is never allowed by default:
 # a key-less local inference server that any web page could drive is not a safe default.
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
-# The UI's reasoning-effort menu takes the words it knows; "none" is not one of them (its menu has "off" already).
-EFFORT_LEVELS = tuple(word for word in EFFORTS if word != "none")
+# The UI's reasoning-effort menu is its own "default" and "off" entries followed by these levels, keyed by the word: a
+# level that repeats one of its own (the server's "off") is a duplicate key, and Svelte fails the page with HTTP 500
+# when the menu opens. "none" is not a word the UI knows. Both stay request words (EFFORT_WORDS, api.EFFORTS).
+MENU_WORDS = ("default", "off")
+EFFORT_LEVELS = tuple(word for word in EFFORTS if word != "none" and word not in MENU_WORDS)
 
 
 class Config:

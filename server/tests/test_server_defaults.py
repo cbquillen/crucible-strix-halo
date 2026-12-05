@@ -246,6 +246,13 @@ def parse(argv):
 
 
 class FlagTest(unittest.TestCase):
+    def setUp(self):
+        # An operator's shell may set CRUCIBLE_LLAMA_UI; these defaults are the ones with the UI off.
+        environ = patch.dict(os.environ)
+        environ.start()
+        self.addCleanup(environ.stop)
+        os.environ.pop("CRUCIBLE_LLAMA_UI", None)
+
     def test_no_flag_gives_the_built_in_defaults_with_the_serve_count(self):
         # The serve default of max_tokens is max; the start line names it, as it names every other change.
         options, err = parse([])

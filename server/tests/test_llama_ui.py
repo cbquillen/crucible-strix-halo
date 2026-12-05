@@ -72,6 +72,9 @@ def test_props_names_the_effort_words_the_ui_has_labels_for():
     """The UI drops a level it has no label for, and it has none for "none" (its menu already has "off")."""
     levels = props_of().get("chat_template_caps", {}).get("reasoning_effort_levels")
     assert levels == list(llama_ui.EFFORT_LEVELS) and "none" not in levels and "xhigh" in levels
+    # The UI puts its own Default and Off first and keys the menu by the word: a repeat fails the page (each_key_duplicate).
+    menu = ["default", "off", *levels]
+    assert len(menu) == len(set(menu))
 
 
 def test_props_reports_the_defaults_under_the_ui_key():
@@ -270,6 +273,12 @@ def test_the_ui_word_for_thinking_off_maps_to_none():
     _, backend = served(chat(reasoning_effort="off"))
     assert backend.submissions and backend.submissions[0][1].enable_thinking is False
     assert served(chat(reasoning_effort="sometimes"))[0].statuses == [400]
+
+
+def test_the_menu_off_entry_turns_thinking_off():
+    """The menu's own Off entry (not a reported level) sends chat_template_kwargs.enable_thinking false, no effort."""
+    _, backend = served(chat(chat_template_kwargs=dict(enable_thinking=False)))
+    assert backend.submissions and backend.submissions[0][1].enable_thinking is False
 
 
 def test_strip_fields_touches_only_the_top_level():
