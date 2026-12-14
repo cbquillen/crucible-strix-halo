@@ -40,8 +40,14 @@ pub const LOOKUP_PATH: &str = "/v1/streams/lookup";
 /// The llama.cpp-only chat fields the UI adds to every request. None changes the tokens Crucible produces: what they
 /// ask for (progress events, per-token timings, llama.cpp's own backend sampler and reasoning parser) is not part of
 /// the OpenAI shape the UI reads here, so the honest answer is to ignore them, not to fail the request.
-pub const DROPPED: [&str; 6] =
-    ["backend_sampling", "return_progress", "sse_ping_interval", "timings_per_token", "reasoning_control", "reasoning_format"];
+pub const DROPPED: [&str; 6] = [
+    "backend_sampling",
+    "return_progress",
+    "sse_ping_interval",
+    "timings_per_token",
+    "reasoning_control",
+    "reasoning_format",
+];
 /// The UI's max_tokens for "no limit" (its help text: "Use -1 for infinite").
 pub const UNLIMITED: i64 = -1;
 /// The UI's reasoning menu is its own "default" and "off" entries followed by /props reasoning_effort_levels, keyed by
@@ -225,7 +231,10 @@ fn origin_host(origin: &str) -> Option<String> {
         }
     };
     if let Some(port) = port {
-        if port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit()) || port.parse::<u32>().ok()? > 65535
+        if port.is_empty()
+            || port.len() > 5
+            || !port.bytes().all(|b| b.is_ascii_digit())
+            || port.parse::<u32>().ok()? > 65535
         {
             return None;
         }

@@ -128,13 +128,8 @@ fn ui(page: Page) -> LlamaUi {
 }
 
 fn service(ui: Option<LlamaUi>, key: bool) -> Service {
-    let defaults = ServerDefaults {
-        temperature: 1.0,
-        top_k: 20,
-        top_p: 0.95,
-        max_tokens: MaxDefault::All,
-        ..Default::default()
-    };
+    let defaults =
+        ServerDefaults { temperature: 1.0, top_k: 20, top_p: 0.95, max_tokens: MaxDefault::All, ..Default::default() };
     let opt = ServiceOptions {
         model: "flash-next".into(),
         defaults,
@@ -177,7 +172,11 @@ fn get(service: &Service, path: &str, headers: &[(&str, &str)]) -> Reply {
 
 /// A page build on disk: index.html, one hashed asset, a dot file, and a secret beside the root.
 fn page_dir() -> (PathBuf, PathBuf) {
-    let base = std::env::temp_dir().join(format!("crucible-llama-ui-{}-{:?}", std::process::id(), std::thread::current().id()));
+    let base = std::env::temp_dir().join(format!(
+        "crucible-llama-ui-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     let _ = std::fs::remove_dir_all(&base);
     let root = base.join("webui");
     std::fs::create_dir_all(root.join("_app/immutable")).unwrap();
@@ -230,7 +229,8 @@ fn the_ui_fields_and_unlimited_max_tokens_are_dropped() {
     let out = strip_fields(body);
     let keys: Vec<&String> = out.as_dict().unwrap().keys().collect();
     assert_eq!(keys, ["messages", "reasoning_effort", "temperature"]);
-    let kept = strip_fields(pyjson::loads(r#"{"max_tokens":100,"chat_template_kwargs":{"return_progress":1}}"#).unwrap());
+    let kept =
+        strip_fields(pyjson::loads(r#"{"max_tokens":100,"chat_template_kwargs":{"return_progress":1}}"#).unwrap());
     assert_eq!(pyjson::dumps(&kept), r#"{"max_tokens": 100, "chat_template_kwargs": {"return_progress": 1}}"#);
 }
 
