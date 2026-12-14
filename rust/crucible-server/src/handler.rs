@@ -287,9 +287,11 @@ impl<'s> Handler<'s> {
         // The block of the lone surrogates of this request's body (crucible_chat::surrogates) ends with it.
         let _surrogates = crucible_chat::surrogates::Scope::request();
         self.wire.client_request_id = self.client_request_id();
+        self.set_cors();
         let result = match self.req.command.as_str() {
             "GET" => self.do_get(),
             "POST" => self.do_post(),
+            "OPTIONS" if self.service.opt.llama_ui.is_some() => self.do_options(),
             _ => {
                 self.send_error(501);
                 Ok(())
@@ -306,14 +308,64 @@ impl<'s> Handler<'s> {
     pub fn dispatch_raising(&mut self) -> Res<()> {
         let _surrogates = crucible_chat::surrogates::Scope::request();
         self.wire.client_request_id = self.client_request_id();
+        self.set_cors();
         let result = match self.req.command.as_str() {
             "GET" => self.do_get(),
             "POST" => self.do_post(),
+            "OPTIONS" if self.service.opt.llama_ui.is_some() => self.do_options(),
             _ => Err(Fail::unexpected("AttributeError", "no such method")),
         };
         self.output = None;
         self.wire.jobs.clear();
         result
+    }
+
+    /// --llama-ui: the CORS headers of this request's Origin go on every reply.
+    fn set_cors(&mut self) {
+        self.wire.cors = match &self.service.opt.llama_ui {
+            Some(ui) => crate::llama_ui::cors_headers(ui, self.req.headers.as_ref()),
+            None => vec![],
+        };
+    }
+
+    /// --llama-ui: the CORS preflight of the Web UI. It carries no key, as a browser sends none. An Origin the mode
+    /// does not allow gets the 501 that every other method gets.
+    fn do_options(&mut self) -> Res<()> {
+        self.request_read();
+        if let Err(e) = self.local_host() {
+            self.send_api_error(e, false);
+            return Ok(());
+        }
+        if self.wire.cors.is_empty() {
+            self.send_api_error(ApiError::status(protocol_error_text(501), 501), false);
+            return Ok(());
+        }
+        self.wire.send_response(204);
+        self.wire.send_header("Connection", "close");
+        self.wire.end_headers()
+    }
+
+    /// --llama-ui: GET of the Web UI page or one of its files; true when this answered. The files carry no secret, so
+    /// they answer before the key check: a browser cannot put an Authorization header on a <script src>, and the UI
+    /// would never load with --api-key-file set. The calls the page then makes carry the key (the UI has a field for
+    /// it), so everything that reads the model stays gated.
+    fn serve_static(&mut self, path: &str) -> Res<bool> {
+        let Some(ui) = self.service.opt.llama_ui.clone() else { return Ok(false) };
+        // An API route never answers the page, even to a browser.
+        let api = path.starts_with("/v1/")
+            || LOGGED_PATHS.contains(&path)
+            || [crate::llama_ui::PROPS_PATH, crate::llama_ui::TOOLS_PATH].contains(&path);
+        let navigation = !api && self.headers().get("Accept").is_some_and(|a| a.contains("text/html"));
+        let found = if api { None } else { crate::llama_ui::find(&ui.page, path, navigation) };
+        let Some(file) = found else { return Ok(false) };
+        self.wire.send_response(200);
+        self.wire.send_header("Content-Type", file.content_type);
+        self.wire.send_header("Content-Length", &file.body.len().to_string());
+        self.wire.send_header("Cache-Control", file.cache_control);
+        self.wire.send_header("Connection", "close");
+        self.wire.end_headers()?;
+        self.wire.write(&file.body)?;
+        Ok(true)
     }
 
     fn last_resort(&mut self, fail: Fail) {
@@ -423,10 +475,22 @@ impl<'s> Handler<'s> {
         self.local_host()?;
         let full = self.req.path.clone();
         let (path, query) = full.split_once('?').unwrap_or((full.as_str(), ""));
+        if self.serve_static(path)? {
+            return Ok(());
+        }
         if path != "/health" {
             self.authorize()?;
         }
         let service = self.service;
+        if let Some(ui) = &service.opt.llama_ui {
+            if path == crate::llama_ui::PROPS_PATH {
+                return self.wire.send_json(200, &crate::llama_ui::props(service, ui), &[]);
+            }
+            if path == crate::llama_ui::TOOLS_PATH {
+                // No server tools, as a JSON array: the UI then offers only its own.
+                return self.wire.send_json(200, &Value::List(vec![]), &[]);
+            }
+        }
         if path == "/v1/crucible/trace" {
             let since = trace_since(query)?;
             let data = service.backend.trace_since(since)?;
@@ -742,6 +806,12 @@ impl<'s> Handler<'s> {
             let raw = self.read_body()?;
             let crid = self.client_request_id();
             (kind, crate::lenient::request_body(service, raw, crid.as_deref())?, None, true)
+        } else if route == crate::llama_ui::LOOKUP_PATH && service.opt.llama_ui.is_some() {
+            // --llama-ui: the resumable streams of llama.cpp. There is none to resume, and the UI reads a JSON array.
+            self.local_host()?;
+            self.authorize()?;
+            self.discard_body();
+            return self.wire.send_json(200, &Value::List(vec![]), &[]);
         } else {
             return Err(ApiError::status("This endpoint is not supported.", 404).into());
         };

@@ -838,6 +838,26 @@ fn start<S: Startup>(m: &mut Main<S>, args: &mut Args) -> Result<Flow, Flow> {
             Ok(l) => l,
             Err(e) => return Err(m.error(&e)),
         };
+    let llama_ui = match crate::llama_ui::resolve(args.str("llama_ui").as_deref(), m.s.env(crate::llama_ui::ENV).as_deref())
+    {
+        Ok(false) => None,
+        Ok(true) => {
+            let origins = match args.get("llama_ui_origin") {
+                Arg::List(l) => crate::llama_ui::origins(l),
+                _ => vec![],
+            };
+            let page = match crate::llama_ui::page(args.str("llama_ui_static").as_deref()) {
+                Ok(p) => p,
+                Err(e) => return Err(m.error(&e)),
+            };
+            // The UI reads the template for its thinking and tool controls; a checkpoint without one shows neither.
+            let chat_template = crucible_chat::template::read_template_sources(std::path::Path::new(&checkpoint))
+                .map(|(_, t)| t)
+                .unwrap_or_default();
+            Some(crate::llama_ui::LlamaUi { origins, page, chat_template })
+        }
+        Err(e) => return Err(m.error(&e)),
+    };
     let port = args.int("port").unwrap_or(8790);
     if !(1024..=65535).contains(&port) {
         return Err(m.error("--port must be in [1024,65535]"));
@@ -998,6 +1018,7 @@ fn start<S: Startup>(m: &mut Main<S>, args: &mut Args) -> Result<Flow, Flow> {
         rope_word,
         lenient_fields,
         extend_tool_tails,
+        llama_ui,
         host,
         port,
         api_key_file,
@@ -1115,6 +1136,7 @@ struct Plan {
     rope_word: Option<String>,
     lenient_fields: bool,
     extend_tool_tails: bool,
+    llama_ui: Option<crate::llama_ui::LlamaUi>,
     host: Ip,
     port: i64,
     api_key_file: Option<String>,
@@ -1247,6 +1269,19 @@ fn serve<S: Startup>(
     if !p.model_aliases.is_empty() {
         call = call.kw("model_aliases", A::strs(&p.model_aliases));
     }
+    if let Some(ui) = &p.llama_ui {
+        // Only when on: the Python reference Service of the RPC tests has no such keywords.
+        let page = match &ui.page {
+            crate::llama_ui::Page::None => A::str("off"),
+            crate::llama_ui::Page::Embedded => A::none(),
+            crate::llama_ui::Page::Dir(d) => A::str(&d.display().to_string()),
+        };
+        call = call
+            .kw("llama_ui", A::bool(true))
+            .kw("llama_ui_origins", A::strs(&ui.origins))
+            .kw("llama_ui_static", page)
+            .kw("llama_ui_template", A::str(&ui.chat_template));
+    }
     let service = s.service(call)?;
     let handler = s.handler_for(&service)?;
     let server = s.bind_server(p.host, p.port, &handler)?;
@@ -1271,6 +1306,9 @@ fn serve<S: Startup>(
         listen_url(p.host, p.port),
         p.content_special_tokens
     ));
+    if let Some(ui) = &p.llama_ui {
+        m.say(&crate::llama_ui::startup_line(ui));
+    }
     if p.lenient_fields {
         m.say("Lenient request fields: on (an allow-list of fields is ignored; see docs/OPENAI_CLIENTS.md).");
     }

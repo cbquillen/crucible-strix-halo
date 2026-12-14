@@ -188,6 +188,7 @@ fn run(path: &str, body: &Value, lenient: bool, pieces: &[&str], family: &'stati
             client_request_id: None,
             log: record.clone(),
             canary: false,
+            cors: vec![],
         };
         Handler::new(&service, wire, incoming).dispatch_raising().unwrap();
     }

@@ -73,6 +73,8 @@ pub struct ServiceOptions {
     pub rope_word: Option<String>,
     pub lenient_fields: bool,
     pub extend_tool_tails: bool,
+    /// serve --llama-ui on (llama_ui.rs); None: off.
+    pub llama_ui: Option<std::sync::Arc<crate::llama_ui::LlamaUi>>,
 }
 
 impl Default for ServiceOptions {
@@ -99,6 +101,7 @@ impl Default for ServiceOptions {
             rope_word: None,
             lenient_fields: true,
             extend_tool_tails: false,
+            llama_ui: None,
         }
     }
 }

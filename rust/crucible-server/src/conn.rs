@@ -437,7 +437,7 @@ pub fn access_line(
     code: &str,
     size: &str,
 ) -> String {
-    const METHODS: [&str; 2] = ["GET", "POST"];
+    const METHODS: [&str; 3] = ["GET", "POST", "OPTIONS"];
     const VERSIONS: [&str; 2] = ["HTTP/1.0", "HTTP/1.1"];
     let command = command.filter(|c| METHODS.contains(c)).unwrap_or("OTHER");
     let path = path.unwrap_or("").split('?').next().unwrap_or("");

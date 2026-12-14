@@ -49,6 +49,7 @@ CACHE_NAMES = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_c
 GENERATED_PATHS = ("ref/fixtures/",   # made by ref/make_fixtures.py, listed in .gitignore, made again on demand; never yours
                    "rust/target/",    # Cargo release/dev build directory; made again on demand
                    "rust/target-asan/",   # Cargo ASan/UBSan build directory; made again on demand
+                   "rust/crucible-server/webui/dist/",   # the llama.cpp Web UI build of make webui; made again on demand
                    "/tools/rival/q2/tokenizer.json")   # a staged copy of a public tokenizer file (private tree only, not exported)
 PIN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9,._-]*\])?==[A-Za-z0-9._+!-]+$")
 WORK_PREFIX = ".{name}-update-"

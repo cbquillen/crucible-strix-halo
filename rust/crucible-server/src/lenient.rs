@@ -200,6 +200,8 @@ pub fn log_line(ignored: &[String], crid: Option<&str>) -> Option<String> {
 
 /// Service.request_body
 pub fn request_body(service: &Service, body: Value, crid: Option<&str>) -> Res<Value> {
+    // --llama-ui: without the fields of the llama.cpp Web UI, in strict mode too.
+    let body = if service.opt.llama_ui.is_some() { crate::llama_ui::strip_fields(body) } else { body };
     if !service.opt.lenient_fields {
         return Ok(body);
     }

@@ -798,6 +798,7 @@ fn control_op(op: &Dict, state: &Arc<Mutex<State>>) -> Dict {
                 client_request_id: None,
                 log: service.log.clone(),
                 canary: true,
+                cors: vec![],
             };
             let incoming = Incoming {
                 command: op.get("method").and_then(Value::as_str).unwrap_or("POST").to_string(),

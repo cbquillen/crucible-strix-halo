@@ -1114,6 +1114,7 @@ mod tests {
             client_request_id: None,
             log: Arc::new(NoLog),
             canary: false,
+            cors: vec![],
         };
         (wire, out)
     }

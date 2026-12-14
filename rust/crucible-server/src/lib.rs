@@ -17,6 +17,7 @@ pub mod handler;
 pub mod hosts;
 pub mod lenient;
 pub mod listener;
+pub mod llama_ui;
 pub mod looped;
 pub mod messages_api;
 pub mod metrics;

@@ -434,6 +434,8 @@ With `--vision`, it also accepts image content parts. See [Image input](#image-i
 It rejects video, unsupported sampling controls, and unknown fields. By default (`--lenient-fields on`), it ignores an
 allow-list of fields that cannot change the tokens and refuses all other unknown fields (see `docs/OPENAI_CLIENTS.md`,
 "Lenient request fields"). `--lenient-fields off` (or `CRUCIBLE_LENIENT_FIELDS=0`) refuses every unknown field.
+`--llama-ui on` (or `CRUCIBLE_LLAMA_UI=1`) serves the llama.cpp Web UI at `/` and drops the six llama.cpp-only fields
+it sends; see `docs/OPENAI_CLIENTS.md`, "The llama.cpp Web UI".
 
 Generation stops at `<|im_end|>` (`248046`) or `<|endoftext|>` (`248044`).
 The response omits these markers from text.

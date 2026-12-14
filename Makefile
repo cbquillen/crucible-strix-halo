@@ -30,7 +30,7 @@ CPU_TESTS += build/bench/static_layout build/bench/test_migration_wait
 # headers as prerequisites: one header edit would rebuild every program (34 min to 3 h).
 DEPFILES := $(addsuffix .d,$(HIP_BINARIES) $(PINNED_HC_BINARIES) $(CPU_BINARIES))
 
-.PHONY: FORCE update rollback qwen4-engine crucible isa-check split-groups split-facts all engine binaries benchmarks cpu-tests gpu-tests test test-fast release-engine test-rust test-service test-cpu test-reference test-gpu help print-constraint-build print-constraint-run print-cpp-non-constraint-build print-cpp-non-constraint-run
+.PHONY: FORCE webui update rollback qwen4-engine crucible isa-check split-groups split-facts all engine binaries benchmarks cpu-tests gpu-tests test test-fast release-engine test-rust test-service test-cpu test-reference test-gpu help print-constraint-build print-constraint-run print-cpp-non-constraint-build print-cpp-non-constraint-run
 all: engine
 engine: build/engine/crucible
 CRUCIBLE_STATIC_CODECS ?= 0
@@ -271,6 +271,11 @@ print-cpp-non-constraint-build:
 print-cpp-non-constraint-run:
 	@printf '%s\n' $(sort $(filter-out $(CONSTRAINT_TESTS),$(CPU_TESTS)))
 
+# make webui: build the llama.cpp Web UI from its pinned source into rust/crucible-server/webui/dist, which the next
+# make crucible embeds in build/crucible for serve --llama-ui (needs git, Node.js 20+, npm and the network).
+webui:
+	tools/build_webui.sh
+
 # make update: move this checkout to the newest release, rebuild and self-test (CKPT=<model folder> adds the GPU
 # test). make rollback: undo the last update. tools/update.sh has the rules. MAKEFLAGS is cleared so that the
 # build inside the script does not borrow this make's job server.
@@ -341,6 +346,6 @@ test-gpu: engine
 	$(PYTHON) tools/gates.py $(GATE_ARGS)
 
 help:
-	@printf '%s\n' 'make: build the engine' 'make crucible: build the unified zero-Python Rust crucible binary at build/crucible' 'make update: move to the newest release (CKPT=<model folder> adds the GPU self-test); make rollback: undo it' 'make binaries: build standard C++ and HIP binaries' 'make release-engine: package the server and four plugins in dist/' 'make test-fast: C++ unit tests and tests/ on 8 workers (the edit loop)' 'make test-rust: Rust clippy and ASan/UBSan test suite' 'make test-service: systemd fault tests and the dry run of the night driver (needs a user session)' 'make test-cpu: run all offline CPU tests' 'make test-reference: run optional PyTorch CPU codec tests' 'make test-gpu GATE_ARGS="...": run shared manual gates' 'See docs/BUILD.md for dependencies and options.'
+	@printf '%s\n' 'make: build the engine' 'make crucible: build the unified zero-Python Rust crucible binary at build/crucible' 'make webui: build the llama.cpp Web UI that the next make crucible embeds for serve --llama-ui (needs Node.js 20+)' 'make update: move to the newest release (CKPT=<model folder> adds the GPU self-test); make rollback: undo it' 'make binaries: build standard C++ and HIP binaries' 'make release-engine: package the server and four plugins in dist/' 'make test-fast: C++ unit tests and tests/ on 8 workers (the edit loop)' 'make test-rust: Rust clippy and ASan/UBSan test suite' 'make test-service: systemd fault tests and the dry run of the night driver (needs a user session)' 'make test-cpu: run all offline CPU tests' 'make test-reference: run optional PyTorch CPU codec tests' 'make test-gpu GATE_ARGS="...": run shared manual gates' 'See docs/BUILD.md for dependencies and options.'
 
 -include $(DEPFILES) build/engine/crucible.mono.d build/engine/crucible-qwen4.d

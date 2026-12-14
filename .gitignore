@@ -16,3 +16,6 @@ scratch/
 dist/
 rust/target/
 rust/target-asan/
+
+# the llama.cpp Web UI build of make webui (tools/build_webui.sh), embedded by make crucible
+rust/crucible-server/webui/dist/

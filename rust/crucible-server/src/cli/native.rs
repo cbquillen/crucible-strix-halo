@@ -504,6 +504,25 @@ impl Startup for NativeStartup {
         o.rope_word = kw_str(&call, "rope_word");
         o.lenient_fields = kw_bool_opt(&call, "lenient_fields").unwrap_or(o.lenient_fields);
         o.extend_tool_tails = kw_bool_opt(&call, "extend_tool_tails").unwrap_or(o.extend_tool_tails);
+        if kw_bool(&call, "llama_ui") {
+            let origins = match call.get("llama_ui_origins") {
+                Some(A::Tuple(items)) => items
+                    .iter()
+                    .filter_map(|item| match item {
+                        A::V(Value::Str(s)) => Some(s.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => vec![],
+            };
+            let page = match kw_str(&call, "llama_ui_static").as_deref() {
+                None => crate::llama_ui::Page::Embedded,
+                Some("off") => crate::llama_ui::Page::None,
+                Some(dir) => crate::llama_ui::Page::Dir(dir.into()),
+            };
+            let chat_template = kw_str(&call, "llama_ui_template").unwrap_or_default();
+            o.llama_ui = Some(Arc::new(crate::llama_ui::LlamaUi { origins, page, chat_template }));
+        }
         let api_key = match kw_obj(&call, "api_key") {
             Some(NativeObj::KeyGate(k)) => Some(k.clone()),
             _ => None,

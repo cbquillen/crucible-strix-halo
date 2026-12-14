@@ -18,6 +18,8 @@ pub struct Wire {
     pub log: Arc<dyn Log>,
     /// Test seam: add the canary header to every reply.
     pub canary: bool,
+    /// --llama-ui: the CORS headers of this request's Origin, on every reply (JSON, SSE and preflight alike).
+    pub cors: Vec<(String, String)>,
 }
 
 pub const CANARY_HEADER: &str = "X-Crucible-Rust";
@@ -28,6 +30,9 @@ impl Wire {
         self.conn.send_response(code);
         if self.canary {
             self.conn.send_header(CANARY_HEADER, "1");
+        }
+        for (name, value) in &self.cors {
+            self.conn.send_header(name, value);
         }
     }
 
